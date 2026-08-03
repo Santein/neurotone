@@ -1,0 +1,45 @@
+:root {
+  /* fondo */
+  --bg-void: #050506;
+  --bg-panel: #0b0b0d;
+  --bg-raise: #131317;
+  --line: #26262c;
+  --line-hot: #3a3a44;
+
+  /* testo */
+  --ink-hi: #ededf0;
+  --ink-mid: #9a9aa6;
+  --ink-low: #6b6b78;
+
+  /* accento — riscritto a runtime dal composto attivo */
+  --core: #5fe6ff;
+  --glow: #b8f4ff;
+  --deep: #0a2a33;
+
+  /* tipografia: stack di sistema, zero richieste di rete */
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, 'IBM Plex Mono', Menlo, Consolas, monospace;
+  --font-sans: system-ui, -apple-system, 'Inter Tight', 'Segoe UI', Roboto, sans-serif;
+
+  /* scala tipografica */
+  --t-micro: 0.6875rem;
+  --t-body: 0.875rem;
+  --t-lead: 1.0625rem;
+  --t-code: clamp(2rem, 7vw, 4.25rem);
+  --t-huge: clamp(3.25rem, 13vw, 10rem);
+
+  /* spazio, scala 4 */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s6: 24px;
+  --s8: 32px;
+  --s12: 48px;
+  --s16: 64px;
+  --s24: 96px;
+
+  --radius: 2px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur: 220ms;
+  --maxw: 1320px;
+}
