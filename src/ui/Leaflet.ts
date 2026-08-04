@@ -1,9 +1,11 @@
 import { engine } from '../audio/engine';
-import { BAND_HZ, BAND_STATE, findCompound } from '../data/compounds';
+import { findCompound } from '../data/compounds';
+import { fill, getLang, L } from '../i18n';
 import { el, hz } from '../lib/util';
-import { go, href } from '../router';
+import { go } from '../router';
 import { getDuration, getPrefs, setDuration, setPrefs } from '../state';
-import { chips, docBlock, slider, specRow, toggle } from './components';
+import { deviceCounts, fetchCounts, formatCount, recordDose } from '../stats/counter';
+import { backButton, chips, docBlock, langSwitch, slider, specRow, toggle } from './components';
 
 export function renderLeaflet(root: HTMLElement, id: string): () => void {
   const c = findCompound(id);
@@ -11,6 +13,9 @@ export function renderLeaflet(root: HTMLElement, id: string): () => void {
     go({ name: 'catalog' });
     return () => {};
   }
+
+  const t = L();
+  const text = t.compounds[c.id as keyof typeof t.compounds];
 
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--core', c.palette.core);
@@ -21,62 +26,87 @@ export function renderLeaflet(root: HTMLElement, id: string): () => void {
   let minutes = getDuration(c.id, c.durations);
   let headphones = prefs.headphones;
 
+  const goBack = () => go({ name: 'catalog' });
+
   const modeLabel = () => {
-    if (!headphones) return 'tono isocrono (sostituisce il binaurale)';
-    if (c.mode === 'both') return 'binaurale + isocrono';
-    return c.mode === 'binaural' ? 'binaurale' : 'isocrono';
+    if (!headphones) return t.modes.substituted;
+    if (c.mode === 'both') return t.modes.both;
+    return c.mode === 'binaural' ? t.modes.binaural : t.modes.isochronic;
   };
 
   const modeValue = el('span', { class: 'spec__val', text: modeLabel() });
 
+  // ——— quante volte questo composto è stato assunto
+  const takenValue = el('span', {
+    class: 'taken__value num',
+    text: formatCount(deviceCounts().byCompound[c.id] ?? 0, getLang()),
+  });
+  const taken = el('div', { class: 'taken' }, [
+    takenValue,
+    el('span', { class: 'label', text: t.leaflet.timesTaken }),
+  ]);
+
+  let alive = true;
+  void fetchCounts().then((counts) => {
+    if (alive) takenValue.textContent = formatCount(counts.byCompound[c.id] ?? 0, getLang());
+  });
+
+  const warnings = [...t.sharedWarnings, ...text.warnings];
+
   const left = el('div', {}, [
-    el('span', { class: 'leaflet__code', text: `${c.code} · ${c.subtitle}` }),
+    el('span', { class: 'leaflet__code', text: `${c.code} · ${text.subtitle}` }),
     el('h1', { class: 'leaflet__name', text: c.name }),
-    el('p', { class: 'leaflet__claim', text: c.claim }),
+    el('p', { class: 'leaflet__claim', text: text.claim }),
 
     el('div', { class: 'spec' }, [
-      specRow('Composizione', `portante ${hz(c.carrier, 1)}`),
+      specRow(t.leaflet.composition, `${t.leaflet.carrier} ${hz(c.carrier, 1)}`),
       specRow(
-        'Battimento',
+        t.leaflet.beat,
         c.beat.start === c.beat.target
-          ? `${hz(c.beat.target)} fisso`
-          : `${hz(c.beat.start)} → ${hz(c.beat.target)} in ${c.beat.rampMin} min`,
+          ? `${hz(c.beat.target)} ${t.leaflet.fixed}`
+          : `${hz(c.beat.start)} → ${hz(c.beat.target)} ${t.leaflet.rampIn} ${c.beat.rampMin} ${t.common.minutes}`,
       ),
-      specRow('Banda', `${c.band} · ${BAND_HZ[c.band]} · ${BAND_STATE[c.band]}`),
+      specRow(
+        t.leaflet.band,
+        `${t.bands[c.band].name} · ${t.bands[c.band].range} · ${t.bands[c.band].state}`,
+      ),
       el('div', { class: 'spec__row' }, [
-        el('span', { class: 'label', text: 'Modalità' }),
+        el('span', { class: 'label', text: t.leaflet.mode }),
         modeValue,
       ]),
-      specRow('Letto', `rumore ${c.noise.color}`, true),
-      specRow('Analogo', c.analog, true),
+      specRow(t.leaflet.bed, `${t.leaflet.noiseBed} ${t.noise[c.noise.color]}`, true),
+      specRow(t.leaflet.analogue, text.analog, true),
     ]),
 
     el('div', { class: 'docs', style: 'margin-top:var(--s12)' }, [
-      docBlock('Meccanismo', el('p', { text: c.mechanism })),
+      docBlock(t.leaflet.mechanism, el('p', { text: text.mechanism })),
       docBlock(
-        'Evidenza',
+        t.leaflet.evidence,
         el('div', {}, [
           el('p', {}, [
-            el('span', { class: `badge badge--${c.evidence}`, text: c.evidence }),
+            el('span', {
+              class: `badge badge--${c.evidence}`,
+              text: t.evidenceLevels[c.evidence],
+            }),
           ]),
-          el('p', { text: c.evidenceNote }),
+          el('p', { text: text.evidence }),
         ]),
       ),
       docBlock(
-        'Avvertenze',
+        t.leaflet.warnings,
         el(
           'ul',
           { class: 'warn' },
-          c.warnings.map((w) => el('li', { text: w })),
+          warnings.map((w) => el('li', { text: w })),
         ),
       ),
     ]),
 
-    el('a', { class: 'back', href: href({ name: 'catalog' }), text: '← Tutti i composti' }),
+    el('div', { class: 'leaflet__foot' }, [backButton(goBack)]),
   ]);
 
   const cta = el('button', { class: 'cta', type: 'button' }, [
-    el('span', { text: 'Assumi dose' }),
+    el('span', { text: t.leaflet.takeDose }),
     el('span', { text: '→', 'aria-hidden': 'true' }),
   ]);
 
@@ -85,39 +115,36 @@ export function renderLeaflet(root: HTMLElement, id: string): () => void {
   cta.addEventListener('click', () => {
     const p = getPrefs();
     void engine
-      .start({
-        compound: c,
-        minutes,
-        headphones,
-        pacer: p.pacer,
-        volume: p.volume,
-      })
+      .start({ compound: c, minutes, headphones, pacer: p.pacer, volume: p.volume })
       .catch(() => {
         /* la sessione mostrerà il fallback con tocco esplicito */
       });
+    void recordDose(c.id);
     go({ name: 'session', id: c.id, minutes });
   });
 
+  const pacerCycle = c.pacer ? `${c.pacer.in}-${c.pacer.hold}-${c.pacer.out}` : '';
+
   const controls = el('div', { class: 'admin__body' }, [
     chips({
-      label: 'Posologia',
+      label: t.leaflet.dosage,
       options: c.durations,
       value: minutes,
-      suffix: ' min',
+      suffix: ` ${t.common.minutes}`,
       onChange: (v) => {
         minutes = v;
         setDuration(c.id, v);
       },
     }),
     slider({
-      label: 'Volume',
+      label: t.leaflet.volume,
       value: prefs.volume,
       onInput: (v) => setPrefs({ volume: v }),
     }),
     el('div', {}, [
       toggle({
-        label: 'Cuffie',
-        hint: 'Il battimento binaurale esiste solo in cuffia. Senza, viene sostituito da un tono isocrono.',
+        label: t.leaflet.headphones,
+        hint: t.leaflet.headphonesHint,
         value: headphones,
         onChange: (v) => {
           headphones = v;
@@ -126,16 +153,16 @@ export function renderLeaflet(root: HTMLElement, id: string): () => void {
         },
       }),
       toggle({
-        label: 'Visual calmo',
-        hint: 'Niente pulsazioni rapide, moto ridotto, bloom disattivato.',
+        label: t.leaflet.calm,
+        hint: t.leaflet.calmHint,
         value: prefs.calmVisual,
         onChange: (v) => setPrefs({ calmVisual: v }),
       }),
       ...(c.pacer
         ? [
             toggle({
-              label: 'Pacer respiratorio',
-              hint: `Onda che si gonfia e si ritira su un ciclo ${c.pacer.in}-${c.pacer.hold}-${c.pacer.out}.`,
+              label: t.leaflet.pacer,
+              hint: fill(t.leaflet.pacerHint, { cycle: pacerCycle }),
               value: prefs.pacer,
               onChange: (v) => setPrefs({ pacer: v }),
             }),
@@ -147,23 +174,23 @@ export function renderLeaflet(root: HTMLElement, id: string): () => void {
 
   const right = el('aside', { class: 'admin' }, [
     el('div', { class: 'admin__head' }, [
-      el('span', { class: 'label', text: 'Somministrazione' }),
+      el('span', { class: 'label', text: t.leaflet.administration }),
       el('span', { class: 'label', text: c.code }),
     ]),
     controls,
+    taken,
   ]);
 
   const page = el('div', { class: 'shell' }, [
     el('header', { class: 'topbar' }, [
-      el('a', {
-        class: 'topbar__mark',
-        href: href({ name: 'catalog' }),
-        text: 'Neurotone',
-      }),
-      el('span', {
-        class: 'topbar__meta',
-        text: `${c.code} · ${c.band} · ${hz(c.beat.target)}`,
-      }),
+      backButton(goBack),
+      el('div', { class: 'topbar__right' }, [
+        el('span', {
+          class: 'topbar__meta',
+          text: `${c.code} · ${t.bands[c.band].name} · ${hz(c.beat.target)}`,
+        }),
+        langSwitch(),
+      ]),
     ]),
     el('div', { class: 'leaflet' }, [left, right]),
   ]);
@@ -171,5 +198,8 @@ export function renderLeaflet(root: HTMLElement, id: string): () => void {
   root.append(page);
   window.scrollTo(0, 0);
 
-  return () => page.remove();
+  return () => {
+    alive = false;
+    page.remove();
+  };
 }

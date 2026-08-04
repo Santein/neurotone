@@ -1,44 +1,45 @@
+import { L } from '../i18n';
 import { el } from '../lib/util';
 import { getPrefs, setPrefs } from '../state';
+import { langSwitch } from './components';
 
 /**
  * Tre righe, un pulsante. Compare una volta sola, prima di qualunque altra cosa.
  * L'avvertenza sull'epilessia fotosensibile non sta in un footer: sta qui.
  */
 export function mountOnboarding(root: HTMLElement): void {
+  // idempotente: al cambio di lingua viene semplicemente rimontato
+  document.getElementById('onboarding')?.remove();
   if (getPrefs().onboarded) return;
+
+  const t = L().onboarding;
 
   const gate = el('div', {
     class: 'gate',
+    id: 'onboarding',
     role: 'dialog',
     'aria-modal': 'true',
     'aria-labelledby': 'gate-title',
   });
 
   const btn = el('button', { class: 'cta', type: 'button' }, [
-    el('span', { text: 'Ho capito' }),
+    el('span', { text: t.ok }),
     el('span', { text: '→', 'aria-hidden': 'true' }),
   ]);
+
+  const para = (title: string, body: string) =>
+    el('p', { html: `<strong>${title}</strong> ${body}` });
 
   gate.append(
     el('div', { class: 'gate__panel' }, [
       el('div', { class: 'gate__head' }, [
-        el('span', { class: 'label', id: 'gate-title', text: 'Prima di iniziare' }),
-        el('span', { class: 'label', text: 'Neurotone' }),
+        el('span', { class: 'label', id: 'gate-title', text: t.eyebrow }),
+        langSwitch(),
       ]),
       el('div', { class: 'gate__body' }, [
-        el('p', {
-          html:
-            '<strong>Cos’è.</strong> Sei composti sonori sintetizzati nel browser, costruiti sui protocolli di entrainment uditivo. Non è un dispositivo medico e non sostituisce alcuna terapia.',
-        }),
-        el('p', {
-          html:
-            '<strong>Servono le cuffie.</strong> Il battimento binaurale nasce dalla differenza fra le due orecchie: in altoparlante non esiste. Senza cuffie viene sostituito da un tono isocrono.',
-        }),
-        el('p', {
-          html:
-            '<strong>Epilessia fotosensibile.</strong> La scena visiva pulsa. Le variazioni a schermo intero sono limitate per sicurezza, ma se sei a rischio attiva “Visual calmo” o tieni lo schermo spento.',
-        }),
+        para(t.whatTitle, t.whatBody),
+        para(t.headphonesTitle, t.headphonesBody),
+        para(t.flickerTitle, t.flickerBody),
         btn,
       ]),
     ]),

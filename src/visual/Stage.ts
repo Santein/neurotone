@@ -82,11 +82,32 @@ export class Stage {
   private running = false;
   private disposed = false;
 
+  /**
+   * Tetto a ~60 fps. Su un pannello a 120 Hz il budget per frame è 8.3 ms: il campo
+   * particellare ci sta dentro ma senza margine, e ogni variazione sfora producendo
+   * micro-scatti. A 60 fps il margine raddoppia e il passo diventa regolare — che su
+   * un visual lento conta molto più del frame rate nominale.
+   */
+  private minFrameMs = 1000 / 62;
+
   private dpr: number;
-  private quality = 1;
   private frameAcc = 0;
   private frameCount = 0;
   private degraded = false;
+
+  /** Riusato a ogni frame: allocare qui produce spazzatura a 60 Hz e GC visibile. */
+  private readonly frameState = {
+    dt: 0,
+    time: 0,
+    beat: 0,
+    beatHz: 0,
+    progress: 0,
+    bass: 0,
+    mid: 0,
+    high: 0,
+    rms: 0,
+    safe: 0,
+  };
 
   private target = {
     core: new THREE.Color(),
@@ -208,12 +229,13 @@ export class Stage {
 
   private loop = (now: number): void => {
     this.raf = requestAnimationFrame(this.loop);
-    const rawMs = now - this.last;
-    const dt = clamp(rawMs / 1000, 0, 0.1);
-    this.last = now;
-    this.time += dt;
 
-    this.measure(rawMs);
+    const rawMs = now - this.last;
+    if (rawMs < this.minFrameMs) return; // frame saltato dal cap
+    this.last = now;
+
+    const dt = clamp(rawMs / 1000, 0, 0.1);
+    this.time += dt;
 
     const { audio, state } = this.provider();
     const u = this.uniforms;
@@ -237,18 +259,18 @@ export class Stage {
     const calm = u.uCalm.value > 0.5;
     const safe = safePulse(beat, state.beatHz || 1, calm);
 
-    this.module.update({
-      dt,
-      time: this.time,
-      beat,
-      beatHz: state.beatHz,
-      progress: state.progress,
-      bass: audio.bass,
-      mid: audio.mid,
-      high: audio.high,
-      rms: audio.rms,
-      safe,
-    });
+    const f = this.frameState;
+    f.dt = dt;
+    f.time = this.time;
+    f.beat = beat;
+    f.beatHz = state.beatHz;
+    f.progress = state.progress;
+    f.bass = audio.bass;
+    f.mid = audio.mid;
+    f.high = audio.high;
+    f.rms = audio.rms;
+    f.safe = safe;
+    this.module.update(f);
 
     if (!calm && !this.degraded) {
       // il bloom respira sull'inviluppo, non sul battimento: nessuno sfarfallio globale
@@ -256,22 +278,27 @@ export class Stage {
     }
     this.grain.uniforms.uTime.value = this.time;
 
+    const t0 = performance.now();
     this.composer.render();
+    this.measure(performance.now() - t0);
   };
 
-  /** Se il frame time medio sfora, si degrada una volta sola e non si torna indietro. */
-  private measure(frameMs: number): void {
-    this.frameAcc += frameMs;
+  /**
+   * Misura il tempo speso davvero a disegnare, non il delta fra rAF: con il cap
+   * a 60 fps il delta include l'attesa, quindi non dice più nulla sul costo.
+   * Se il lavoro medio per frame supera i 12 ms si degrada, una volta sola.
+   */
+  private measure(workMs: number): void {
+    this.frameAcc += workMs;
     this.frameCount++;
     if (this.frameCount < 120) return;
     const avg = this.frameAcc / this.frameCount;
     this.frameAcc = 0;
     this.frameCount = 0;
-    if (this.degraded || avg <= 22) return;
+    if (this.degraded || avg <= 12) return;
 
     this.degraded = true;
-    this.quality = 0.5;
-    this.field.setQuality(this.quality);
+    this.field.setQuality(0.5);
     this.dpr = 1;
     this.renderer.setPixelRatio(1);
     this.field.setPixelRatio(1);

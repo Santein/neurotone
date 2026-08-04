@@ -2,7 +2,8 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/layout.css';
 
-import { onRoute, type Route } from './router';
+import { applyHtmlLang, onLang } from './i18n';
+import { onRoute, parse, type Route } from './router';
 import { renderCatalog } from './ui/Catalog';
 import { renderLeaflet } from './ui/Leaflet';
 import { mountOnboarding } from './ui/Onboarding';
@@ -31,5 +32,18 @@ function render(route: Route): void {
   }
 }
 
+applyHtmlLang();
 mountOnboarding(document.body);
 onRoute(render);
+
+// Il cambio di lingua ridisegna la rotta corrente. In sessione non viene offerto:
+// ricostruire la scena a metà ascolto interromperebbe l'audio.
+onLang(() => {
+  mountOnboarding(document.body);
+  const route = parse(location.hash);
+  // Ridisegnare la sessione significherebbe fermare l'audio e ricostruire la scena.
+  // Il selettore non è esposto lì, ma la guardia evita che diventi un bug il giorno
+  // in cui qualcuno ce lo mette.
+  if (route.name === 'session') return;
+  render(route);
+});

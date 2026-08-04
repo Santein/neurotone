@@ -1,3 +1,4 @@
+import { getLang, L, LANGS, setLang } from '../i18n';
 import { el } from '../lib/util';
 
 export function toggle(opts: {
@@ -103,4 +104,41 @@ export function specRow(key: string, value: string, muted = false): HTMLElement 
     el('span', { class: 'label', text: key }),
     el('span', { class: `spec__val${muted ? ' spec__val--muted' : ''}`, text: value }),
   ]);
+}
+
+/** Selettore di lingua: due pulsanti, nessun menu a tendina da aprire. */
+export function langSwitch(): HTMLElement {
+  const group = el('div', {
+    class: 'lang',
+    role: 'group',
+    'aria-label': L().common.language,
+  });
+
+  for (const { code, label, name } of LANGS) {
+    const b = el('button', {
+      class: 'lang__btn',
+      type: 'button',
+      text: label,
+      title: name,
+      'aria-label': name,
+      'aria-pressed': String(code === getLang()),
+    });
+    b.addEventListener('click', () => setLang(code));
+    group.append(b);
+  }
+
+  return group;
+}
+
+/**
+ * Ritorno al catalogo. Deve essere la prima cosa che si vede entrando in un
+ * composto — non un link smorto in fondo alla pagina.
+ */
+export function backButton(onClick: () => void): HTMLButtonElement {
+  const btn = el('button', { class: 'backbtn', type: 'button' }, [
+    el('span', { class: 'backbtn__arrow', text: '←', 'aria-hidden': 'true' }),
+    el('span', { text: L().common.back }),
+  ]);
+  btn.addEventListener('click', onClick);
+  return btn;
 }

@@ -1,26 +1,14 @@
 import { AudioAnalysis } from '../audio/AudioAnalysis';
 import { engine } from '../audio/engine';
 import { findCompound, type Compound } from '../data/compounds';
+import { fill, L } from '../i18n';
 import { clamp, el, hhmmss, hz, mmss } from '../lib/util';
 import { go } from '../router';
 import { getPrefs, setPrefs } from '../state';
-import { Stage } from '../visual/Stage';
+import { recordDose } from '../stats/counter';
+import { Stage, type FrameData } from '../visual/Stage';
 
 const IDLE_MS = 6000;
-
-const PHASE_LABEL: Record<string, string> = {
-  priming: 'Priming',
-  sustain: 'Sustain',
-  taper: 'Taper',
-  complete: 'Completa',
-};
-
-const PACER_LABEL: Record<string, string> = {
-  in: 'Inspira',
-  hold: 'Trattieni',
-  out: 'Espira',
-  rest: 'Pausa',
-};
 
 export function renderSession(root: HTMLElement, id: string, minutes: number): () => void {
   const c = findCompound(id);
@@ -28,6 +16,8 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
     go({ name: 'catalog' });
     return () => {};
   }
+
+  const t = L();
 
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--core', c.palette.core);
@@ -41,16 +31,20 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
   // ——— DOM
   const canvasHost = el('div', { class: 'session__canvas' });
 
+  const phaseValue = el('b', { text: '—' });
   const phaseEl = el('span', { class: 'session__phase' }, [
     el('span', { text: `${c.code} · ${c.name}` }),
-    el('b', { text: '—' }),
+    phaseValue,
   ]);
 
-  const exitBtn = el('button', { class: 'ctrl', type: 'button', text: 'Esci' });
+  const exitBtn = el('button', { class: 'ctrl ctrl--exit', type: 'button' }, [
+    el('span', { text: '←', 'aria-hidden': 'true' }),
+    el('span', { text: t.session.exit }),
+  ]);
   const pauseBtn = el('button', {
     class: 'ctrl',
     type: 'button',
-    text: 'Pausa',
+    text: t.session.pause,
     'aria-pressed': 'false',
   });
 
@@ -61,11 +55,25 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
     max: '100',
     step: '1',
     value: String(Math.round(prefs.volume * 100)),
-    'aria-label': 'Volume',
+    'aria-label': t.leaflet.volume,
   });
 
   const timer = el('div', { class: 'timer num', text: mmss(minutes * 60) });
-  const readout = el('div', { class: 'readout' });
+
+  // Nodi separati e riscritti solo quando il valore cambia: rigenerare l'HTML a
+  // ogni tick forzava un reparse e un layout, ed è la causa dei micro-scatti.
+  const roBeat = el('b', { text: '—' });
+  const roCarrier = el('span', { text: `fc ${c.carrier.toFixed(1)} Hz` });
+  const roElapsed = el('span', { text: '00:00:00' });
+  const readout = el('div', { class: 'readout' }, [
+    roBeat,
+    el('span', { text: ' · ' }),
+    roCarrier,
+    el('br'),
+    roElapsed,
+    el('span', { text: ` · ${t.bands[c.band].name}` }),
+  ]);
+
   const bar = el('div', { class: 'progress__bar' });
   const live = el('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
 
@@ -79,10 +87,7 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
       ]),
     ]),
     el('div', {}),
-    el('div', { class: 'session__foot' }, [
-      el('div', {}, [timer]),
-      readout,
-    ]),
+    el('div', { class: 'session__foot' }, [el('div', {}, [timer]), readout]),
   ]);
 
   const outro = el('div', { class: 'outro', 'data-on': 'false' });
@@ -99,6 +104,11 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
   document.body.style.overflow = 'hidden';
 
   // ——— visual
+  const frame: FrameData = {
+    audio: { bass: 0, lowMid: 0, mid: 0, high: 0, rms: 0 },
+    state: engine.getState(),
+  };
+
   let stage: Stage | null = null;
   try {
     stage = new Stage(canvasHost, c, prefs.calmVisual, () => {
@@ -106,7 +116,9 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
       const dt = clamp((now - last) / 1000, 0, 0.1);
       last = now;
       analysis.setAnalyser(engine.analyser);
-      return { audio: analysis.sample(dt), state: engine.getState() };
+      frame.audio = analysis.sample(dt);
+      frame.state = engine.getState();
+      return frame;
     });
     stage.start();
   } catch {
@@ -117,7 +129,7 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
   let gate: HTMLElement | null = null;
   if (engine.sessionKey !== `${c.id}:${minutes}`) {
     const startBtn = el('button', { class: 'cta', type: 'button' }, [
-      el('span', { text: 'Avvia sessione' }),
+      el('span', { text: t.session.start }),
       el('span', { text: '→', 'aria-hidden': 'true' }),
     ]);
     startBtn.addEventListener('click', () => {
@@ -129,21 +141,27 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
         pacer: p.pacer,
         volume: p.volume,
       });
+      void recordDose(c.id);
       gate?.remove();
       gate = null;
     });
+
+    const backBtn = el('button', { class: 'ctrl', type: 'button' }, [
+      el('span', { text: '←', 'aria-hidden': 'true' }),
+      el('span', { text: t.common.back }),
+    ]);
+    backBtn.addEventListener('click', () => go({ name: 'catalog' }));
 
     gate = el('div', { class: 'gate' }, [
       el('div', { class: 'gate__panel' }, [
         el('div', { class: 'gate__head' }, [
           el('span', { class: 'label', text: c.code }),
-          el('span', { class: 'label', text: `${minutes} min` }),
+          el('span', { class: 'label', text: `${minutes} ${t.common.minutes}` }),
         ]),
         el('div', { class: 'gate__body' }, [
-          el('p', {
-            text: 'Il browser apre l’audio solo dopo un tocco. Un click e la sessione parte.',
-          }),
+          el('p', { text: t.session.startBody }),
           startBtn,
+          el('div', { class: 'gate__foot' }, [backBtn]),
         ]),
       ]),
     ]);
@@ -159,7 +177,7 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
 
   pauseBtn.addEventListener('click', () => {
     void engine.togglePause().then((paused) => {
-      pauseBtn.textContent = paused ? 'Riprendi' : 'Pausa';
+      pauseBtn.textContent = paused ? t.session.resume : t.session.pause;
       pauseBtn.setAttribute('aria-pressed', String(paused));
     });
   });
@@ -181,14 +199,23 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
 
   // ——— dissolvenza dell'interfaccia
   let idleTimer = 0;
+  let idle = false;
   const wake = () => {
-    ui.setAttribute('data-idle', 'false');
+    // scrivere l'attributo a ogni pointermove invalidava lo stile di un overlay
+    // a schermo intero decine di volte al secondo
+    if (idle) {
+      idle = false;
+      ui.setAttribute('data-idle', 'false');
+    }
     window.clearTimeout(idleTimer);
-    idleTimer = window.setTimeout(() => ui.setAttribute('data-idle', 'true'), IDLE_MS);
+    idleTimer = window.setTimeout(() => {
+      idle = true;
+      ui.setAttribute('data-idle', 'true');
+    }, IDLE_MS);
   };
   wake();
-  page.addEventListener('pointermove', wake);
-  page.addEventListener('pointerdown', wake);
+  page.addEventListener('pointermove', wake, { passive: true });
+  page.addEventListener('pointerdown', wake, { passive: true });
   window.addEventListener('keydown', wake);
 
   // ——— chiusura
@@ -196,40 +223,89 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
   const finish = () => {
     if (finished) return;
     finished = true;
+    idle = true;
     ui.setAttribute('data-idle', 'true');
     outro.append(...outroContent(c, minutes));
     outro.setAttribute('data-on', 'true');
   };
   engine.onEnd = finish;
 
-  // ——— tick di stato
+  // ——— tick di stato: si legge spesso, si scrive solo quando cambia qualcosa
+  let lastTimer = '';
+  let lastPhase = '';
+  let lastBeat = '';
+  let lastElapsed = '';
+  let lastBar = -1;
   let announced = -1;
+
   const tick = window.setInterval(() => {
     const s = engine.getState();
     if (!s.running) return;
 
-    timer.textContent = s.remaining >= 3600 ? hhmmss(s.remaining) : mmss(s.remaining);
-    bar.style.width = `${(s.progress * 100).toFixed(2)}%`;
+    const nextTimer = s.remaining >= 3600 ? hhmmss(s.remaining) : mmss(s.remaining);
+    if (nextTimer !== lastTimer) {
+      lastTimer = nextTimer;
+      timer.textContent = nextTimer;
+    }
 
-    const label = PHASE_LABEL[s.phase] ?? '';
-    const pacer = s.pacer && getPrefs().pacer ? ` · ${PACER_LABEL[s.pacer.stage]}` : '';
-    (phaseEl.lastElementChild as HTMLElement).textContent = s.paused
-      ? 'In pausa'
-      : label + pacer;
+    const pct = Math.round(s.progress * 1000) / 10;
+    if (pct !== lastBar) {
+      lastBar = pct;
+      bar.style.width = `${pct}%`;
+    }
 
-    readout.innerHTML =
-      `<b>Δ ${s.beatHz.toFixed(1)} Hz</b> · fc ${s.carrier.toFixed(1)} Hz<br>` +
-      `${hhmmss(s.elapsed)} trascorsi · ${c.band}`;
+    const label = t.session.phases[s.phase];
+    const pacer = s.pacer && getPrefs().pacer ? ` · ${t.session.pacer[s.pacer.stage]}` : '';
+    const nextPhase = s.paused ? t.session.paused : label + pacer;
+    if (nextPhase !== lastPhase) {
+      lastPhase = nextPhase;
+      phaseValue.textContent = nextPhase;
+    }
+
+    const nextBeat = `Δ ${s.beatHz.toFixed(1)} Hz`;
+    if (nextBeat !== lastBeat) {
+      lastBeat = nextBeat;
+      roBeat.textContent = nextBeat;
+    }
+
+    const nextElapsed = `${hhmmss(s.elapsed)} ${t.session.elapsed}`;
+    if (nextElapsed !== lastElapsed) {
+      lastElapsed = nextElapsed;
+      roElapsed.textContent = nextElapsed;
+    }
 
     // annuncio ogni cinque minuti: al secondo sarebbe inutilizzabile con uno screen reader
     const five = Math.floor(s.remaining / 300);
     if (five !== announced && s.remaining > 60) {
       announced = five;
-      live.textContent = `${Math.ceil(s.remaining / 60)} minuti rimanenti, fase ${label}.`;
+      live.textContent = fill(t.session.announce, {
+        n: Math.ceil(s.remaining / 60),
+        phase: label,
+      });
     }
 
     if (s.phase === 'complete') finish();
   }, 250);
+
+  function outroContent(compound: Compound, mins: number): Node[] {
+    const again = el('button', { class: 'ctrl', type: 'button' }, [
+      el('span', { text: '←', 'aria-hidden': 'true' }),
+      el('span', { text: t.session.outroBack }),
+    ]);
+    again.addEventListener('click', () => go({ name: 'catalog' }));
+
+    return [
+      el('span', { class: 'label', text: `${compound.code} · ${compound.name}` }),
+      el('div', { class: 'outro__stat', text: `${mins}:00` }),
+      el('p', { text: t.session.outroTitle }),
+      el('p', { text: t.session.outroBody }),
+      el('p', {
+        class: 'label',
+        text: `${t.bands[compound.band].name} · ${hz(compound.beat.target)}`,
+      }),
+      el('div', { class: 'outro__actions' }, [again]),
+    ];
+  }
 
   return () => {
     window.clearInterval(tick);
@@ -242,19 +318,4 @@ export function renderSession(root: HTMLElement, id: string, minutes: number): (
     page.remove();
     document.body.style.overflow = '';
   };
-}
-
-function outroContent(c: Compound, minutes: number): Node[] {
-  const again = el('button', { class: 'ctrl', type: 'button', text: 'Torna al catalogo' });
-  again.addEventListener('click', () => go({ name: 'catalog' }));
-
-  return [
-    el('span', { class: 'label', text: `${c.code} · ${c.name}` }),
-    el('div', { class: 'outro__stat', text: `${minutes}:00` }),
-    el('p', {
-      text: 'Sessione completa. Non incatenarne un’altra subito: lascia che l’effetto, se c’è, si veda su quello che stai facendo.',
-    }),
-    el('p', { class: 'label', text: `${c.band} · ${hz(c.beat.target)}` }),
-    el('div', { class: 'outro__actions' }, [again]),
-  ];
 }

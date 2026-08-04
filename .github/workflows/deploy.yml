@@ -31,6 +31,12 @@ jobs:
         env:
           # deve combaciare con il sotto-percorso di GitHub Pages
           NEUROTONE_BASE: /${{ github.event.repository.name }}/
+          # Contatore delle dosi. Se i secret non esistono le variabili restano vuote
+          # e il contatore ripiega sul conteggio locale: la build non fallisce.
+          # Nota: la chiave web di Firebase è pubblica per progetto — finisce nel
+          # bundle ed è normale che sia così. A proteggere i dati sono le regole.
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
 
       - uses: actions/configure-pages@v5
 

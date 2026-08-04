@@ -1,37 +1,22 @@
 import type { EngineState } from '../audio/AudioEngine';
-import { BAND_HZ, COMPOUNDS, type Compound } from '../data/compounds';
+import { COMPOUNDS, type Compound } from '../data/compounds';
+import { fill, getLang, L } from '../i18n';
 import { el, hz } from '../lib/util';
-import { getPrefs } from '../state';
 import { href } from '../router';
-import { Stage } from '../visual/Stage';
-import { docBlock } from './components';
+import { getPrefs } from '../state';
+import { deviceCounts, fetchCounts, formatCount, remoteConfigured } from '../stats/counter';
+import { Stage, type FrameData } from '../visual/Stage';
+import { docBlock, langSwitch } from './components';
 
 /**
  * L'hero è alimentato da un frame sintetico: nessun AudioContext viene aperto
  * prima di un gesto dell'utente, ma la scena deve comunque essere viva.
  * Le uniform di colore vengono interpolate verso il composto sotto il cursore.
  */
-function idleProvider(): () => { audio: ReturnType<typeof idleAudio>; state: EngineState } {
+function idleProvider(): () => FrameData {
   const t0 = performance.now();
-  return () => {
-    const t = (performance.now() - t0) / 1000;
-    return { audio: idleAudio(t), state: idleState(t) };
-  };
-}
-
-function idleAudio(t: number) {
-  const s = (f: number, p = 0) => 0.5 + 0.5 * Math.sin(t * f + p);
-  return {
-    bass: 0.25 + 0.2 * s(0.21),
-    lowMid: 0.3 + 0.22 * s(0.17, 1.2),
-    mid: 0.22 + 0.18 * s(0.29, 2.4),
-    high: 0.12 + 0.12 * s(0.37, 0.7),
-    rms: 0.3 + 0.14 * s(0.13, 3.1),
-  };
-}
-
-function idleState(t: number): EngineState {
-  return {
+  const audio = { bass: 0, lowMid: 0, mid: 0, high: 0, rms: 0 };
+  const state: EngineState = {
     running: false,
     paused: false,
     phase: 'complete',
@@ -39,18 +24,33 @@ function idleState(t: number): EngineState {
     remaining: 0,
     progress: 0,
     beatHz: 1.4,
-    beatPhase: t * 1.4,
+    beatPhase: 0,
     carrier: 0,
     pacer: null,
+  };
+
+  return () => {
+    const t = (performance.now() - t0) / 1000;
+    const s = (f: number, p = 0) => 0.5 + 0.5 * Math.sin(t * f + p);
+    audio.bass = 0.25 + 0.2 * s(0.21);
+    audio.lowMid = 0.3 + 0.22 * s(0.17, 1.2);
+    audio.mid = 0.22 + 0.18 * s(0.29, 2.4);
+    audio.high = 0.12 + 0.12 * s(0.37, 0.7);
+    audio.rms = 0.3 + 0.14 * s(0.13, 3.1);
+    state.beatPhase = t * 1.4;
+    return { audio, state };
   };
 }
 
 function card(c: Compound): HTMLAnchorElement {
+  const t = L();
+  const text = t.compounds[c.id as keyof typeof t.compounds];
+
   const a = el('a', {
     class: 'card',
     href: href({ name: 'leaflet', id: c.id }),
     'data-id': c.id,
-    'aria-label': `${c.code} ${c.name} — ${c.claim}`,
+    'aria-label': `${c.code} ${c.name} — ${text.claim}`,
   }) as HTMLAnchorElement;
 
   a.style.setProperty('--card-core', c.palette.core);
@@ -61,18 +61,18 @@ function card(c: Compound): HTMLAnchorElement {
       el('span', { class: 'card__code', text: c.code }),
       el('span', {
         class: `badge badge--${c.evidence}`,
-        text: `evidenza ${c.evidence}`,
+        text: fill(t.catalog.evidenceBadge, { level: t.evidenceLevels[c.evidence] }),
       }),
     ]),
     el('h3', { class: 'card__name', text: c.name }),
-    el('p', { class: 'card__claim', text: c.claim }),
+    el('p', { class: 'card__claim', text: text.claim }),
     el('div', { class: 'card__spec' }, [
-      el('span', { text: 'banda' }),
-      el('b', { text: `${c.band} · ${BAND_HZ[c.band]}` }),
-      el('span', { text: 'battimento' }),
+      el('span', { text: t.catalog.specBand }),
+      el('b', { text: `${t.bands[c.band].name} · ${t.bands[c.band].range}` }),
+      el('span', { text: t.catalog.specBeat }),
       el('b', { text: hz(c.beat.target) }),
-      el('span', { text: 'analogo' }),
-      el('b', { text: c.analog }),
+      el('span', { text: t.catalog.specAnalogue }),
+      el('b', { text: text.analog }),
     ]),
   );
 
@@ -80,18 +80,38 @@ function card(c: Compound): HTMLAnchorElement {
 }
 
 export function renderCatalog(root: HTMLElement): () => void {
+  const t = L();
   document.documentElement.style.setProperty('--core', COMPOUNDS[0].palette.core);
 
   const canvasHost = el('div', { class: 'hero__canvas' });
+
+  // ——— contatore globale delle dosi
+  const local = deviceCounts();
+  const odoValue = el('span', {
+    class: 'odometer__value num',
+    text: formatCount(local.total, getLang()),
+  });
+  const odoLabel = el('span', {
+    class: 'label',
+    text: remoteConfigured ? t.catalog.dosesTaken : t.catalog.dosesLocal,
+  });
+  const odometer = el('div', { class: 'odometer' }, [odoValue, odoLabel]);
+
+  let alive = true;
+  void fetchCounts().then((counts) => {
+    if (!alive) return;
+    odoValue.textContent = formatCount(counts.total, getLang());
+    odoLabel.textContent =
+      counts.source === 'remote' ? t.catalog.dosesTaken : t.catalog.dosesLocal;
+  });
+
   const hero = el('div', { class: 'hero' }, [
     canvasHost,
     el('div', { class: 'hero__mask' }),
     el('div', { class: 'hero__text' }, [
-      el('h1', { text: 'Sei composti. Nessuna molecola. Solo onde.' }),
-      el('p', {
-        text:
-          'Ogni composto è un protocollo di entrainment uditivo sintetizzato in tempo reale, con una scena generativa agganciata alla stessa fase del battimento.',
-      }),
+      el('h1', { text: t.catalog.heroTitle }),
+      el('p', { text: t.catalog.heroBody }),
+      odometer,
     ]),
   ]);
 
@@ -102,8 +122,11 @@ export function renderCatalog(root: HTMLElement): () => void {
   const page = el('div', {}, [
     el('div', { class: 'shell' }, [
       el('header', { class: 'topbar' }, [
-        el('span', { class: 'topbar__mark', text: 'Neurotone' }),
-        el('span', { class: 'topbar__meta', text: 'Sonic nootropics · v1.0' }),
+        el('span', { class: 'topbar__mark', text: t.common.brand }),
+        el('div', { class: 'topbar__right' }, [
+          el('span', { class: 'topbar__meta', text: t.common.tagline }),
+          langSwitch(),
+        ]),
       ]),
     ]),
     hero,
@@ -111,56 +134,28 @@ export function renderCatalog(root: HTMLElement): () => void {
       grid,
       el('div', { class: 'docs' }, [
         docBlock(
-          'Metodo',
+          t.catalog.methodTitle,
           el('div', {}, [
-            el('p', {
-              html:
-                'L’ipotesi di <strong>brainwave entrainment</strong> è che una stimolazione periodica a frequenza <em>f</em> porti l’attività elettrocorticale a oscillare alla stessa frequenza. Ogni composto sceglie una banda, ci arriva con una rampa lenta e poi la mantiene.',
-            }),
-            el('p', {
-              html:
-                'Il <strong>battimento binaurale</strong> nasce nel complesso olivare superiore dalla differenza fra le due orecchie: richiede cuffie. Il <strong>tono isocrono</strong> è una modulazione d’ampiezza a impulsi netti, produce in EEG un entrainment più marcato e funziona anche in altoparlante.',
-            }),
-            el('p', {
-              html:
-                'Niente file audio: portanti, pad, riverbero e rumore sono generati nel browser. Il visual non legge solo lo spettro — la pulsazione principale è la <strong>fase esatta del battimento</strong>, calcolata dal clock audio, quindi senza latenza né sfasamento.',
-            }),
+            el('p', { html: t.catalog.methodP1 }),
+            el('p', { html: t.catalog.methodP2 }),
+            el('p', { html: t.catalog.methodP3 }),
           ]),
         ),
         docBlock(
-          'Evidenza',
+          t.catalog.evidenceTitle,
           el('div', {}, [
-            el('p', {
-              html:
-                'È mista, e vale la pena dirlo qui invece che in fondo. I <strong>40 Hz in banda gamma</strong> hanno il supporto migliore: il training con battimenti a quella frequenza riduce l’<em>attentional blink</em>, e studi pilota riportano effetti su memoria e umore.',
-            }),
-            el('p', {
-              html:
-                'Una review su quattordici studi trova però esiti incoerenti — cinque a favore, otto contro, uno misto. E uno studio del 2021 ha osservato il miglioramento dell’attenzione a 40 Hz <em>senza</em> rilevare in EEG l’entrainment neurale atteso: l’effetto comportamentale potrebbe esserci per un’altra via.',
-            }),
-            el('p', {
-              text:
-                'Ogni composto dichiara il proprio livello. “Esplorativa” significa esattamente quello: un’ipotesi di lavoro, non un risultato.',
-            }),
+            el('p', { html: t.catalog.evidenceP1 }),
+            el('p', { html: t.catalog.evidenceP2 }),
+            el('p', { text: t.catalog.evidenceP3 }),
           ]),
         ),
         docBlock(
-          'Avvertenze',
-          el('ul', { class: 'warn' }, [
-            el('li', {
-              text: 'Non è un dispositivo medico. Non diagnostica, non cura, non sostituisce alcuna terapia.',
-            }),
-            el('li', { text: 'Non usare durante la guida o l’uso di macchinari.' }),
-            el('li', {
-              text: 'In caso di epilessia fotosensibile, attiva “Visual calmo” o tieni lo schermo spento: l’audio funziona da solo.',
-            }),
-            el('li', {
-              text: 'Parti a volume basso. Il limiter è sempre inserito, ma l’ascolto prolungato in cuffia ad alto volume danneggia l’udito.',
-            }),
-            el('li', {
-              text: 'Nessun dato lascia il tuo browser: niente account, niente analytics, niente cookie.',
-            }),
-          ]),
+          t.catalog.warningsTitle,
+          el(
+            'ul',
+            { class: 'warn' },
+            t.catalog.warnings.map((w) => el('li', { text: w })),
+          ),
         ),
       ]),
     ]),
@@ -192,6 +187,7 @@ export function renderCatalog(root: HTMLElement): () => void {
   });
 
   return () => {
+    alive = false;
     stage?.dispose();
     page.remove();
   };

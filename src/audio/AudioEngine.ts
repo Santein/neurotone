@@ -70,6 +70,11 @@ export class AudioEngine {
 
   onEnd: (() => void) | null = null;
 
+  // Oggetti riusati: `getState()` viene chiamato a ogni frame, allocare qui
+  // produce spazzatura costante e un GC che si vede come micro-scatto.
+  private readonly state: EngineState = { ...IDLE };
+  private readonly pacerState: { stage: PacerStage; t: number } = { stage: 'in', t: 0 };
+
   get analyser(): AnalyserNode | null {
     return this.ctx ? this.analyserNode : null;
   }
@@ -407,8 +412,12 @@ export class AudioEngine {
   // ————————————————————————————————————————————————————————— stato
 
   getState(): EngineState {
+    const s = this.state;
     const ctx = this.ctx;
-    if (!ctx || !this.schedule || !this.opts) return IDLE;
+    if (!ctx || !this.schedule || !this.opts) {
+      Object.assign(s, IDLE);
+      return s;
+    }
 
     const elapsed = clamp(ctx.currentTime - this.t0, 0, this.durationSec);
     const remaining = this.durationSec - elapsed;
@@ -423,26 +432,35 @@ export class AudioEngine {
     let pacer: EngineState['pacer'] = null;
     const p = this.opts.compound.pacer;
     if (p && this.pacerGain) {
+      const q = this.pacerState;
       const cycle = p.in + p.hold + p.out + p.rest;
       const u = elapsed % cycle;
-      if (u < p.in) pacer = { stage: 'in', t: u / p.in };
-      else if (u < p.in + p.hold) pacer = { stage: 'hold', t: (u - p.in) / p.hold };
-      else if (u < p.in + p.hold + p.out)
-        pacer = { stage: 'out', t: (u - p.in - p.hold) / p.out };
-      else pacer = { stage: 'rest', t: (u - p.in - p.hold - p.out) / p.rest };
+      if (u < p.in) {
+        q.stage = 'in';
+        q.t = u / p.in;
+      } else if (u < p.in + p.hold) {
+        q.stage = 'hold';
+        q.t = (u - p.in) / p.hold;
+      } else if (u < p.in + p.hold + p.out) {
+        q.stage = 'out';
+        q.t = (u - p.in - p.hold) / p.out;
+      } else {
+        q.stage = 'rest';
+        q.t = (u - p.in - p.hold - p.out) / p.rest;
+      }
+      pacer = q;
     }
 
-    return {
-      running: true,
-      paused: this.paused,
-      phase,
-      elapsed,
-      remaining,
-      progress: elapsed / this.durationSec,
-      beatHz: this.schedule.freqAt(elapsed),
-      beatPhase: this.schedule.phaseAt(elapsed),
-      carrier: this.opts.compound.carrier,
-      pacer,
-    };
+    s.running = true;
+    s.paused = this.paused;
+    s.phase = phase;
+    s.elapsed = elapsed;
+    s.remaining = remaining;
+    s.progress = elapsed / this.durationSec;
+    s.beatHz = this.schedule.freqAt(elapsed);
+    s.beatPhase = this.schedule.phaseAt(elapsed);
+    s.carrier = this.opts.compound.carrier;
+    s.pacer = pacer;
+    return s;
   }
 }

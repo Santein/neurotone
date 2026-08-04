@@ -38,6 +38,85 @@
   color: var(--ink-low);
 }
 
+.topbar__right {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+}
+
+/* ————— selettore di lingua ————— */
+
+.lang {
+  display: flex;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.lang__btn {
+  padding: 3px var(--s2);
+  min-width: 34px;
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  letter-spacing: 0.12em;
+  color: var(--ink-low);
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.lang__btn:hover {
+  color: var(--ink-hi);
+  background: var(--bg-raise);
+}
+
+.lang__btn[aria-pressed='true'] {
+  background: var(--core);
+  color: var(--bg-void);
+}
+
+/* ————— ritorno al catalogo —————
+   Deve essere leggibile a colpo d'occhio: bordo, contrasto pieno, freccia che
+   si muove. La versione precedente era un link grigio in fondo alla pagina e
+   nessuno la trovava. */
+
+.backbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line-hot);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-hi);
+  background: var(--bg-panel);
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.backbtn:hover,
+.backbtn:focus-visible {
+  border-color: var(--core);
+  background: var(--bg-raise);
+}
+
+.backbtn__arrow {
+  color: var(--core);
+  transition: transform var(--dur) var(--ease);
+}
+
+.backbtn:hover .backbtn__arrow {
+  transform: translateX(-3px);
+}
+
+.leaflet__foot {
+  margin-top: var(--s12);
+  padding-top: var(--s6);
+  border-top: 1px solid var(--line);
+}
+
 .lede {
   padding: var(--s16) 0 var(--s12);
   max-width: 46ch;
@@ -528,19 +607,55 @@
   filter: brightness(1.12);
 }
 
-.back {
-  display: inline-block;
-  margin-top: var(--s8);
-  font-family: var(--font-mono);
-  font-size: var(--t-micro);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-low);
-  border: 0;
+/* ————— contatori ————— */
+
+.odometer {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+  margin-top: var(--s6);
 }
 
-.back:hover {
+.odometer__value {
+  font-family: var(--font-mono);
+  font-size: 1.5rem;
+  color: var(--core);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.taken {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--line);
+}
+
+.taken__value {
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  color: var(--core);
+  font-variant-numeric: tabular-nums;
+}
+
+.gate__foot {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--s2);
+}
+
+.ctrl--exit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
   color: var(--ink-hi);
+  border-color: var(--line-hot);
+}
+
+.ctrl--exit:hover {
+  border-color: var(--core);
 }
 
 /* ————————————————————————————————————————————————

@@ -4,7 +4,9 @@
 protocollo di *brainwave entrainment* e accompagnato da una scena generativa Three.js agganciata alla
 stessa fase del battimento.
 
-Nessun file audio. Nessun backend. Nessuna raccolta dati.
+Nessun file audio. Nessuna raccolta dati. Interfaccia in **inglese e italiano**.
+
+Backend: nessuno, tranne — se lo colleghi — un contatore di dosi su Firestore. Anche senza, tutto funziona.
 
 > Non è un dispositivo medico. Non diagnostica, non cura e non sostituisce alcuna terapia.
 
@@ -102,6 +104,27 @@ Il campo di particelle è **stateless**: la posizione di ogni punto è una funzi
 calcolata nel vertex shader via curl noise. Niente ping-pong su render target, niente dipendenze extra,
 120k punti sostenibili anche su GPU integrata.
 
+### Passo dell'animazione
+
+Il render è **limitato a ~60 fps**. Su un pannello a 120 Hz il budget per frame è 8.3 ms: il campo
+particellare ci sta dentro, ma senza margine, e ogni variazione sfora producendo micro-scatti. A 60 fps
+il margine raddoppia e il passo diventa regolare — su un visual lento conta molto più del frame rate
+nominale.
+
+Insieme al cap, tre sorgenti di jank sono state rimosse:
+
+- L'interfaccia di sessione non riscrive più `innerHTML` a ogni tick; ogni valore ha il suo nodo e viene
+  toccato solo quando cambia davvero. Misurato: da ~16 riscritture del sottoalbero a **9 mutazioni DOM
+  in 4 secondi**.
+- `AudioEngine.getState()` e il frame passato alle scene riusano oggetti mutabili invece di allocarne
+  di nuovi a ogni frame — niente spazzatura, niente GC a intermittenza.
+- La dissolvenza dell'interfaccia non riscrive più `data-idle` a ogni movimento del mouse, ma solo al
+  cambio di stato.
+
+La soglia di degrado misura ora il **tempo speso davvero a disegnare** (`composer.render()`), non il
+delta fra due `requestAnimationFrame`: con il cap attivo quel delta include l'attesa e non direbbe più
+nulla sul costo.
+
 ### Sicurezza visiva
 
 `safePulse()` limita il flicker: l'impulso passa intatto sotto i 3 Hz e viene compresso progressivamente
@@ -110,6 +133,31 @@ superficie estesa. Il fondo di quella scena è guidato dall'RMS, che varia su sc
 `prefers-reduced-motion` è rispettato, e "Visual calmo" è sempre raggiungibile.
 
 ---
+
+## Lingua
+
+Inglese e italiano, con **l'inglese come primaria**: è il default e il fallback. Il selettore `EN / IT`
+sta nella barra in alto e la scelta viene ricordata; `<html lang>` si aggiorna di conseguenza.
+
+L'inglese in `src/i18n/en.ts` è la sorgente di verità — il tipo `Dict` è derivato da lì, quindi una
+chiave mancante in italiano è un errore di compilazione, non una stringa vuota a schermo. `compounds.ts`
+contiene solo struttura (frequenze, sintesi, colore, scena); tutta la prosa vive nei dizionari.
+
+Il selettore non compare durante una sessione: ridisegnarla significherebbe fermare l'audio.
+
+## Contatore delle dosi
+
+Il numero in home conta quante volte è stata assunta una dose. Funziona in due modalità:
+
+- **senza configurazione** — conta le dosi su quel dispositivo, e l'etichetta lo dice esplicitamente
+  (“doses taken on this device”);
+- **con Firestore collegato** — diventa un totale globale, più un contatore per composto sul foglietto.
+
+Il collegamento è opzionale e usa l'**API REST di Firestore**, quindi non aggiunge dipendenze al bundle.
+Ogni errore di rete ripiega in silenzio sul conteggio locale: il sito non deve mai rompersi per un
+numero decorativo.
+
+Procedura passo passo: **[FIREBASE.md](FIREBASE.md)**.
 
 ## Sviluppo
 
