@@ -104,12 +104,36 @@ Il campo di particelle è **stateless**: la posizione di ogni punto è una funzi
 calcolata nel vertex shader via curl noise. Niente ping-pong su render target, niente dipendenze extra,
 120k punti sostenibili anche su GPU integrata.
 
+### Due difetti di fase nello shader del reticolo
+
+Vale la pena isolarli, perché non erano problemi di prestazioni e nessuna riduzione di carico li
+avrebbe risolti. Misurato sull'hero: **p50 16.7 ms, p99 17.6 ms, zero frame sopra 1.5× la mediana** —
+la consegna dei frame era già perfetta mentre l'animazione appariva a scatti. Il difetto era in *cosa*
+veniva disegnato, non in *quando*.
+
+**1. Fase come prodotto invece che come accumulo.** Il fragment shader calcolava
+`phase = … − uTime * speed`, con `speed` dipendente dall'audio. La derivata di quel prodotto è
+`speed + uTime · dspeed/dt`: il secondo termine cresce con il tempo di apertura della pagina. Sull'hero
+`dspeed/dt` arriva a ~0.0078 cicli/s², quindi dopo 60 secondi l'errore oscillante vale ±0.47 cicli/s
+contro una velocità base di 0.31 — già più grande del segnale. Dopo cinque minuti è sette volte tanto:
+i pulsi si fermano, tornano indietro, ripartono. Ora la fase è **accumulata sulla CPU**
+(`uFlow += dt * speed`), la cui derivata è esattamente `speed`.
+
+**2. Il dente di sega del battimento usato come termine lineare.** `uBeat` è la parte frazionaria della
+fase, quindi salta da 1 a 0 a ogni ciclo. Comparendo come `− uBeat * 0.12` dentro un `fract`, quel salto
+spostava **tutti** i pulsi di 0.12 di ciclo a ogni giro del battimento: 1.4 volte al secondo sull'hero,
+18 in una sessione CLARITAS. Ora entra come `sin(uBeat * 2π)`, continuo attraverso il giro.
+
+Lo stesso errore di categoria era in `flow`, dove `smoothstep` su `fract(seed + uBeat * 0.5)` saltava a
+ogni ciclo; sostituito con una triangolare, continua ovunque.
+
 ### Passo dell'animazione
 
-Il render è **limitato a ~60 fps**. Su un pannello a 120 Hz il budget per frame è 8.3 ms: il campo
-particellare ci sta dentro, ma senza margine, e ogni variazione sfora producendo micro-scatti. A 60 fps
-il margine raddoppia e il passo diventa regolare — su un visual lento conta molto più del frame rate
-nominale.
+Sui pannelli sopra i ~90 Hz il render viene **dimezzato a parità di conteggio dei frame**, non con una
+soglia sul tempo trascorso. La differenza non è accademica: una prima versione confrontava il delta con
+16.13 ms, e su un pannello a 60 Hz — dove il delta oscilla intorno a 16.67 — bastava mezzo millisecondo
+di jitter per saltare un frame e aprire un vuoto da 33 ms. Il rimedio era peggio del male. Il refresh
+viene stimato sui primi 40 intervalli; a 60 e 75 Hz si disegna ogni frame.
 
 Insieme al cap, tre sorgenti di jank sono state rimosse:
 

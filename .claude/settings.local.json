@@ -20,7 +20,8 @@
       "Bash(git branch *)",
       "Bash(git push *)",
       "Bash(gh workflow *)",
-      "Bash(curl -s https://santein.github.io/neurotone/ -o /dev/null -w \"index: %{http_code}\\\\n\")"
+      "Bash(curl -s https://santein.github.io/neurotone/ -o /dev/null -w \"index: %{http_code}\\\\n\")",
+      "Bash(grep -v \"glsl\\\\|^\\\\S*:[0-9]*:\\\\`$\")"
     ]
   }
 }

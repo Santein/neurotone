@@ -92,12 +92,19 @@ export class Stage {
   private disposed = false;
 
   /**
-   * Tetto a ~60 fps. Su un pannello a 120 Hz il budget per frame è 8.3 ms: il campo
-   * particellare ci sta dentro ma senza margine, e ogni variazione sfora producendo
-   * micro-scatti. A 60 fps il margine raddoppia e il passo diventa regolare — che su
-   * un visual lento conta molto più del frame rate nominale.
+   * Dimezzamento del frame rate sui pannelli ad alta frequenza, deciso a parità di
+   * conteggio e non con una soglia sul tempo trascorso.
+   *
+   * La prima versione confrontava il delta con 16.13 ms: su un pannello a 60 Hz, dove
+   * il delta oscilla intorno a 16.67, bastava un jitter di mezzo millisecondo per
+   * saltare il frame e produrre un vuoto da 33 ms. Il rimedio era peggio del male.
+   * Contare i frame non ha soglie da sbagliare.
    */
-  private minFrameMs = 1000 / 62;
+  private halve = false;
+  private parity = 0;
+  private refresh: number[] = [];
+  /** Solo in sviluppo: intervalli fra i frame disegnati, per l'ispezione da console. */
+  private log: number[] = [];
 
   private dpr: number;
   private bloomEnabled = true;
@@ -268,8 +275,29 @@ export class Stage {
     this.raf = requestAnimationFrame(this.loop);
 
     const rawMs = now - this.last;
-    if (rawMs < this.minFrameMs) return; // frame saltato dal cap
+
+    // Refresh del pannello stimato sui primi 40 intervalli validi. Si dimezza solo
+    // sopra i ~90 Hz: a 60 e a 75 Hz si disegna ogni frame.
+    if (this.refresh.length < 40) {
+      if (rawMs > 1 && rawMs < 100) this.refresh.push(rawMs);
+      if (this.refresh.length === 40) {
+        const sorted = [...this.refresh].sort((a, b) => a - b);
+        this.halve = sorted[20] < 11;
+      }
+    }
+
+    if (this.halve) {
+      this.parity ^= 1;
+      if (this.parity) return;
+    }
+
     this.last = now;
+
+    if (import.meta.env.DEV) {
+      this.log.push(rawMs);
+      if (this.log.length > 900) this.log.splice(0, 300);
+      (window as unknown as { __frames: number[] }).__frames = this.log;
+    }
 
     const dt = clamp(rawMs / 1000, 0, 0.1);
     this.time += dt;

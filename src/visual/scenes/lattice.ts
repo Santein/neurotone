@@ -24,13 +24,22 @@ void main(){
 
 const FRAG = /* glsl */ `
 ${UNIFORM_BLOCK}
+uniform float uFlow;
 varying float vT;
 varying float vAxis;
 
 void main(){
-  float speed = 0.22 + 0.30 * uMid;
-  // tre correnti sfasate, una per asse: il reticolo non lampeggia in blocco
-  float phase = vT * 1.6 - uTime * speed - vAxis * 0.33 - uBeat * 0.12;
+  // uFlow e' la fase accumulata sulla CPU, non uTime moltiplicato per la velocita'.
+  //
+  // Moltiplicare il tempo assoluto per una velocita' che cambia e' una trappola: la
+  // derivata diventa (velocita' + uTime * dVelocita'/dt), quindi piu' la pagina resta
+  // aperta piu' una minima variazione di velocita' sposta la fase. Dopo dieci minuti
+  // bastava un filo di variazione per far saltare i pulsi di un decimo di ciclo per
+  // frame. Accumulando l'incremento il problema sparisce.
+  //
+  // Il battimento entra con un seno, non con la sua fase grezza: uBeat e' un dente di
+  // sega e a ogni giro faceva scattare tutti i pulsi all'indietro di 0.12 di ciclo.
+  float phase = vT * 1.6 - uFlow - vAxis * 0.33 - sin(uBeat * 6.2831853) * 0.02;
   float w = fract(phase);
   float pulse = pow(1.0 - abs(w * 2.0 - 1.0), 9.0);
 
@@ -91,8 +100,13 @@ export function createLattice(ctx: SceneContext): SceneModule {
   geo.setAttribute('aT', new THREE.Float32BufferAttribute(ts, 1));
   geo.setAttribute('aAxis', new THREE.Float32BufferAttribute(axes, 1));
 
+  const uFlow = { value: 0 };
+
   const mat = new THREE.ShaderMaterial({
-    uniforms: ctx.uniforms as unknown as Record<string, THREE.IUniform>,
+    uniforms: {
+      ...(ctx.uniforms as unknown as Record<string, THREE.IUniform>),
+      uFlow,
+    },
     vertexShader: VERT,
     fragmentShader: FRAG,
     transparent: true,
@@ -121,10 +135,14 @@ export function createLattice(ctx: SceneContext): SceneModule {
       beatKick: 0.05,
     },
     update(s) {
+      // incremento, non prodotto: la fase resta continua anche se la velocità cambia
+      uFlow.value += s.dt * (0.22 + 0.3 * s.mid);
+      // riavvolto ogni ciclo intero: senza, dopo ore il float perde precisione
+      if (uFlow.value > 1024) uFlow.value -= 1024;
+
       root.rotation.y += s.dt * (0.045 + s.mid * 0.05) * (ctx.calm ? 0.3 : 1);
       root.rotation.x = Math.sin(s.time * 0.07) * 0.16;
-      const k = 1 + s.safe * 0.02 + s.bass * 0.03;
-      root.scale.setScalar(k);
+      root.scale.setScalar(1 + s.safe * 0.02 + s.bass * 0.03);
     },
     dispose() {
       geo.dispose();

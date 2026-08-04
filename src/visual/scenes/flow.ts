@@ -43,10 +43,12 @@ varying float vStep;
 varying float vSeed;
 
 void main(){
-  // la scia svanisce in coda; l'iniezione di nuove scie è agganciata al battimento
+  // La scia svanisce in coda; l'iniezione e' agganciata al battimento, ma con una
+  // triangolare invece che con smoothstep sul dente di sega: quest'ultima saltava a
+  // ogni giro di uBeat, e il salto si vedeva su tutte le scie insieme.
   float head = smoothstep(1.0, 0.15, vStep);
-  float inject = fract(vSeed * 0.618 + uBeat * 0.5);
-  float alive = 0.55 + 0.45 * smoothstep(0.0, 0.4, inject);
+  float w = fract(vSeed * 0.618 + uBeat);
+  float alive = 0.55 + 0.45 * (1.0 - abs(w * 2.0 - 1.0));
 
   float a = head * alive * (0.30 + 0.45 * uRms);
   vec3 col = mix(uCore, uGlow, pow(head, 2.5) * (0.35 + 0.65 * uHigh));
