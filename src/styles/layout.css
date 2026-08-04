@@ -17,8 +17,10 @@
   justify-content: space-between;
   gap: var(--s4);
   padding: var(--s4) 0 var(--s3);
-  background: linear-gradient(var(--bg-void) 72%, transparent);
-  backdrop-filter: blur(2px);
+  /* Niente backdrop-filter: sfocare una barra fissa sopra un canvas che si anima
+     costringe il compositore a rifare il blur a ogni frame, e sull'hero è la
+     singola causa di scatto più cara. Il gradiente da solo basta a staccare. */
+  background: linear-gradient(var(--bg-void) 68%, color-mix(in srgb, var(--bg-void) 55%, transparent) 88%, transparent);
 }
 
 .topbar__mark {
@@ -147,6 +149,9 @@
   height: clamp(320px, 54vh, 520px);
   overflow: hidden;
   background: var(--bg-void);
+  /* isola il canvas dal resto della pagina: quello che succede qui dentro non
+     invalida il layout né la pittura di ciò che sta fuori */
+  contain: layout paint;
 }
 
 .hero__canvas {

@@ -18,6 +18,15 @@ export interface FrameData {
   state: EngineState;
 }
 
+export interface StageOptions {
+  /** Tetto sul pixel ratio, oltre a quello che la scena dichiara. */
+  dprCap?: number;
+  /** Moltiplicatore sul numero di particelle. */
+  particleScale?: number;
+  /** Bloom attivo. Su una fascia larga e bassa costa quanto a schermo intero e rende poco. */
+  bloom?: boolean;
+}
+
 /** Grana filmica, vignettatura e una minima aberrazione cromatica ai bordi. */
 const GrainShader = {
   uniforms: {
@@ -91,6 +100,9 @@ export class Stage {
   private minFrameMs = 1000 / 62;
 
   private dpr: number;
+  private bloomEnabled = true;
+  /** Fuori dallo schermo il loop si ferma: non ha senso disegnare ciò che nessuno vede. */
+  private onScreen = true;
   private frameAcc = 0;
   private frameCount = 0;
   private degraded = false;
@@ -118,17 +130,24 @@ export class Stage {
   private onResize = () => this.resize();
   private onVisibility = () => {
     if (document.hidden) this.pauseLoop();
-    else if (this.running) this.resumeLoop();
+    else if (this.running && this.onScreen) this.resumeLoop();
   };
+
+  private observer: IntersectionObserver | null = null;
 
   constructor(
     private container: HTMLElement,
     compound: Compound,
     calm: boolean,
     private provider: () => FrameData,
+    options: StageOptions = {},
   ) {
     const coarse = isCoarsePointer();
-    this.dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.35 : 1.75);
+    this.dpr = Math.min(
+      window.devicePixelRatio || 1,
+      coarse ? 1.35 : 1.75,
+      options.dprCap ?? Infinity,
+    );
 
     // La scena va costruita prima del renderer: è lei a dire quale pixel ratio
     // può reggere (`dprCap`), e quel valore deve essere noto al primo setPixelRatio.
@@ -161,7 +180,9 @@ export class Stage {
     const params = {
       ...DEFAULT_FIELD,
       ...this.module.field,
-      count: Math.round(this.module.field.count * (coarse ? 0.33 : 1)),
+      count: Math.round(
+        this.module.field.count * (coarse ? 0.33 : 1) * (options.particleScale ?? 1),
+      ),
     };
     this.field = new ParticleField(this.uniforms, params, this.dpr);
     this.scene.add(this.field.points);
@@ -172,7 +193,8 @@ export class Stage {
 
     // soglia alta: deve accendere solo i picchi, non sollevare l'intera scena
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.5, 0.62);
-    if (!calm) this.composer.addPass(this.bloom);
+    this.bloomEnabled = !calm && (options.bloom ?? true);
+    if (this.bloomEnabled) this.composer.addPass(this.bloom);
 
     this.composer.addPass(new OutputPass());
 
@@ -187,6 +209,21 @@ export class Stage {
 
     window.addEventListener('resize', this.onResize);
     document.addEventListener('visibilitychange', this.onVisibility);
+
+    // Sull'hero del catalogo la scena esce dalla vista appena si scorre: continuare a
+    // disegnarla ruba tempo al compositore proprio mentre l'utente sta scorrendo.
+    if ('IntersectionObserver' in window) {
+      this.observer = new IntersectionObserver(
+        ([entry]) => {
+          this.onScreen = entry.isIntersecting;
+          if (!this.running) return;
+          if (this.onScreen && !document.hidden) this.resumeLoop();
+          else this.pauseLoop();
+        },
+        { rootMargin: '96px' },
+      );
+      this.observer.observe(container);
+    }
 
     if (import.meta.env.DEV) {
       (window as unknown as { __stage: Stage }).__stage = this;
@@ -272,7 +309,7 @@ export class Stage {
     f.safe = safe;
     this.module.update(f);
 
-    if (!calm && !this.degraded) {
+    if (this.bloomEnabled && !this.degraded) {
       // il bloom respira sull'inviluppo, non sul battimento: nessuno sfarfallio globale
       this.bloom.strength = 0.4 + audio.rms * 0.3 + audio.bass * 0.12;
     }
@@ -331,6 +368,8 @@ export class Stage {
     this.pauseLoop();
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.observer?.disconnect();
+    this.observer = null;
 
     this.module.dispose();
     this.field.dispose();

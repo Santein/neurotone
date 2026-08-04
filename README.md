@@ -125,6 +125,22 @@ La soglia di degrado misura ora il **tempo speso davvero a disegnare** (`compose
 delta fra due `requestAnimationFrame`: con il cap attivo quel delta include l'attesa e non direbbe più
 nulla sul costo.
 
+Sull'hero del catalogo, dove il canvas convive con una pagina che scorre, servono quattro cose in più:
+
+- **Tetto sulla dimensione dei punti** nel vertex shader. Senza, una particella che passa vicino alla
+  camera cresce senza limite fino a coprire mezzo schermo: con blending additivo e decine di migliaia
+  di punti il costo di riempimento esplode, e soprattutto *varia da frame a frame*. Era il difetto vero,
+  non un semplice eccesso di carico.
+- **Niente `backdrop-filter` sulla barra fissa.** Sfocare una barra sovrapposta a un canvas animato
+  costringe il compositore a rifare il blur a ogni frame.
+- **`contain: layout paint`** sull'hero, così quello che accade dentro non invalida il resto della pagina.
+- **Il loop si ferma quando l'hero esce dalla vista** (`IntersectionObserver`): mentre si scorre verso le
+  schede non si disegna più nulla.
+
+L'hero gira inoltre a densità ridotta rispetto alla sessione — DPR 1.25 invece di 1.75 (−51% di pixel),
+38.500 particelle invece di 70.000, bloom disattivato. È una fascia decorativa dietro al testo; la
+sessione, dove il visual è il contenuto, resta a piena qualità.
+
 ### Sicurezza visiva
 
 `safePulse()` limita il flicker: l'impulso passa intatto sotto i 3 Hz e viene compresso progressivamente

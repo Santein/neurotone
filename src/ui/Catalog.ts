@@ -166,18 +166,30 @@ export function renderCatalog(root: HTMLElement): () => void {
   // ——— hero 3D
   let stage: Stage | null = null;
   try {
-    stage = new Stage(canvasHost, COMPOUNDS[0], getPrefs().calmVisual, idleProvider());
+    // L'hero è una fascia decorativa dietro al testo, non la sessione: gira a
+    // risoluzione e densità ridotte, senza bloom. Alla sessione resta tutto.
+    stage = new Stage(canvasHost, COMPOUNDS[0], getPrefs().calmVisual, idleProvider(), {
+      dprCap: 1.25,
+      particleScale: 0.55,
+      bloom: false,
+    });
     stage.start();
   } catch {
     // Nessun contesto WebGL: il catalogo resta perfettamente leggibile senza.
     canvasHost.remove();
   }
 
+  // Scrivere una custom property su :root invalida lo stile dell'intero documento.
+  // È l'effetto voluto, ma va pagato una volta per composto, non a ogni evento.
+  let paletteId = '';
   const setPalette = (c: Compound) => {
     stage?.setPalette(c.palette);
-    document.documentElement.style.setProperty('--core', c.palette.core);
-    document.documentElement.style.setProperty('--glow', c.palette.glow);
-    document.documentElement.style.setProperty('--deep', c.palette.deep);
+    if (paletteId === c.id) return;
+    paletteId = c.id;
+    const s = document.documentElement.style;
+    s.setProperty('--core', c.palette.core);
+    s.setProperty('--glow', c.palette.glow);
+    s.setProperty('--deep', c.palette.deep);
   };
 
   cards.forEach((a, i) => {

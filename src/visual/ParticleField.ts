@@ -75,7 +75,15 @@ void main(){
 
   float dist = -mv.z;
   float band = mix(0.35, 1.0, aBand);
-  gl_PointSize = uSize * uPixelRatio * band * (1.0 + uRms * 0.8) * (14.0 / max(dist, 0.6));
+
+  // Tetto sulla dimensione. Senza, una particella che passa vicino alla camera
+  // esplode fino a coprire mezzo schermo: con blending additivo e 70k punti il
+  // costo di riempimento diventa enorme e — soprattutto — varia da frame a frame,
+  // che è esattamente ciò che si percepisce come scatto.
+  gl_PointSize = min(
+    uSize * uPixelRatio * band * (1.0 + uRms * 0.8) * (14.0 / max(dist, 0.6)),
+    10.0 * uPixelRatio
+  );
 
   vGlowMix = clamp(aBand * 0.6 + uHigh * 0.5 + kick * 3.0, 0.0, 1.0);
   vAlpha = smoothstep(28.0, 3.0, dist) * mix(0.35, 1.0, aRand);
